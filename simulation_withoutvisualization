@@ -1,0 +1,82 @@
+import random
+import numpy as np
+from agents import InfluenzaAgent, SARSCoV2Agent
+
+class MovingAgent:
+    """Wrapper class that adds movement and position tracking to a virus agent."""
+    def __init__(self, agent, boundary_size):
+        """Initialize a moving agent with random velocity and position within a confined space."""
+        self.agent = agent
+        self.position = np.array([random.uniform(0, boundary_size), random.uniform(0, boundary_size)])
+        self.velocity = np.array([random.uniform(-1, 1), random.uniform(-1, 1)])
+        self.boundary_size = boundary_size
+        self.status = "healthy"
+
+    def move(self):
+        if self.status != "dead":
+            self.position += self.velocity
+            for i in range(2):
+                if self.position[i] <= 0 or self.position[i] >= self.boundary_size:
+                    self.velocity[i] = -self.velocity[i]
+
+    def update_status(self):
+        self.agent.update()
+        if self.agent.is_infected:
+            if self.agent.is_infectious:
+                self.status = "infectious"
+            else:
+                self.status = "incubating"
+        elif self.agent.is_dead:
+            self.status = "dead"
+        elif self.agent.is_recovered:
+            self.status = "recovered"
+        else:
+            self.status = "healthy"
+
+def simulate(virus_type, num_agents, comorbidity_proportion=0.2, visualize=False):
+    AgentClass = InfluenzaAgent if virus_type == "influenza" else SARSCoV2Agent
+    boundary_size = 100
+    agents = [MovingAgent(AgentClass(comorbidity_proportion=comorbidity_proportion), boundary_size) for _ in range(num_agents)]
+
+    day = 0
+    peak_infection_day = 0
+    if day == 0:
+        for agent in agents:
+            if random.random() < 0.05:
+                agent.agent.infect()
+
+    peak_infection = 0
+
+    while any(agent.agent.is_infected for agent in agents):
+        day += 1
+        infected_count = 0
+        for agent in agents:
+            if not agent.agent.is_dead:
+                agent.move()
+                agent.update_status()
+            if agent.agent.is_infected:
+                infected_count += 1
+
+        if infected_count > peak_infection:
+            peak_infection = infected_count
+            peak_infection_day = day
+
+        for i, agent in enumerate(agents):
+            if agent.agent.is_infectious:
+                for j, other in enumerate(agents):
+                    if i != j and np.linalg.norm(agent.position - other.position) <= 10 and not other.agent.is_infected and not other.agent.is_recovered and not other.agent.is_dead:
+                        other.agent.infect()
+
+        total_recovered = sum(1 for agent in agents if agent.agent.is_recovered)
+        total_dead = sum(1 for agent in agents if agent.agent.is_dead)
+
+        print("Day {}: Infected: {}, Dead: {}, Recovered: {}".format(day, infected_count, total_dead, total_recovered))
+
+    return day, peak_infection_day, peak_infection, total_dead, total_recovered
+
+if __name__ == "__main__":
+    virus_type = "sarscov2"
+    num_agents = 200
+    comorbidity_proportion = 0.25
+    results = simulate(virus_type, num_agents, comorbidity_proportion)
+    print(f"Time it took for infection to die out: {results[0]}, Peak infection day: {results[1]}, Peak infection count: {results[2]}, Total dead: {results[3]}, Total recovered: {results[4]}")
